@@ -36,18 +36,18 @@ func main() {
 	c := make(chan os.Signal, 1)
 	signal.Notify(c, os.Interrupt)
 
+	go func() {
+		<-c
+		// Stop the pinger and exit
+		os.Exit(0)
+	}()
+
 	for _, host := range hosts {
 		fmt.Printf("Pinging %s\n", host)
 		pinger, err := probing.NewPinger(host)
 		if err != nil {
 			log.Fatalf("ERROR: %s\n", err.Error())
 		}
-
-		go func() {
-			for range c {
-				pinger.Stop()
-			}
-		}()
 
 		pinger.OnRecv = func(pkt *probing.Packet) {
 			fmt.Printf("%d bytes from %s: icmp_seq=%d time=%v\n",
