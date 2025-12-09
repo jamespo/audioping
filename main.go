@@ -14,7 +14,7 @@ import (
 	"github.com/gopxl/beep/speaker"
 	"github.com/gopxl/beep/vorbis"
 	"github.com/gopxl/beep/wav"
-	"github.com/prometheus-community/pro-bing"
+	probing "github.com/prometheus-community/pro-bing"
 )
 
 var (
@@ -23,9 +23,7 @@ var (
 )
 
 func main() {
-	fmt.Printf("OTO_DRIVER: %s\n", os.Getenv("OTO_DRIVER"))
 	flag.Parse()
-
 
 	hosts := flag.Args()
 	if len(hosts) == 0 {
@@ -33,45 +31,44 @@ func main() {
 		return
 	}
 
+	host := flag.Args()[0]
+
+	pinger, err := probing.NewPinger(host)
+	if err != nil {
+		log.Fatalf("ERROR: %s\n", err.Error())
+	}
+
+	// Listen for Ctrl-C.
 	c := make(chan os.Signal, 1)
 	signal.Notify(c, os.Interrupt)
-
 	go func() {
-		<-c
-		// Stop the pinger and exit
-		os.Exit(0)
+		for range c {
+			pinger.Stop()
+		}
 	}()
 
-	for _, host := range hosts {
-		fmt.Printf("Pinging %s\n", host)
-		pinger, err := probing.NewPinger(host)
-		if err != nil {
-			log.Fatalf("ERROR: %s\n", err.Error())
-		}
+	pinger.OnRecv = func(pkt *probing.Packet) {
+		fmt.Printf("%d bytes from %s: icmp_seq=%d time=%v\n",
+			pkt.Nbytes, pkt.IPAddr, pkt.Seq, pkt.Rtt)
+		playSound(*successSoundFile)
+	}
 
-		pinger.OnRecv = func(pkt *probing.Packet) {
-			fmt.Printf("%d bytes from %s: icmp_seq=%d time=%v\n",
-				pkt.Nbytes, pkt.IPAddr, pkt.Seq, pkt.Rtt)
-			playSound(*successSoundFile)
+	pinger.OnFinish = func(stats *probing.Statistics) {
+		var totalRtt time.Duration
+		for _, rtt := range stats.Rtts {
+			totalRtt += rtt
 		}
+		fmt.Printf("%d packets transmitted, %d received, %v%% packet loss, time %v\n",
+			stats.PacketsSent, stats.PacketsRecv, stats.PacketLoss, totalRtt)
+		if stats.PacketsRecv < stats.PacketsSent {
+			playSound(*failSoundFile)
+		}
+	}
 
-		pinger.OnFinish = func(stats *probing.Statistics) {
-			fmt.Printf("\n--- %s ping statistics ---\n", stats.Addr)
-			fmt.Printf("%d packets transmitted, %d packets received, %v%% packet loss\n",
-				stats.PacketsSent, stats.PacketsRecv, stats.PacketLoss)
-			fmt.Printf("round-trip min/avg/max = %v/%v/%v\n",
-				stats.MinRtt, stats.AvgRtt, stats.MaxRtt)
-			if stats.PacketsRecv < stats.PacketsSent {
-				playSound(*failSoundFile)
-			}
-		}
-
-		pinger.Count = 5
-		pinger.SetPrivileged(true)
-		err = pinger.Run()
-		if err != nil {
-			log.Fatalf("ERROR: %s\n", err.Error())
-		}
+	fmt.Printf("Pinging %s\n", pinger.Addr())
+	err = pinger.Run()
+	if err != nil {
+		log.Fatalf("ERROR: %s\n", err.Error())
 	}
 }
 
@@ -113,7 +110,7 @@ func playSound(filename string) {
 	done := make(chan bool)
 	speaker.Play(beep.Seq(streamer, beep.Callback(func() {
 		done <- true
-	}))) 
+	})))
 
 	<-done
 }

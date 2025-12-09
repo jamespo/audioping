@@ -17,3 +17,7 @@
 
 - Ideally use pulseaudio for audio output
 - The tool should be able to use mp3, ogg or wav samples
+
+## Ping details
+- By default it should ping indefinitely and give a summary when exiting
+- The summary should look like '10 packets transmitted, 0 received, 100% packet loss, time 9116ms' where the time is the total of the ping times
