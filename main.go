@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -29,6 +28,15 @@ func main() {
 	const sampleRate = beep.SampleRate(44100)
 	speaker.Init(sampleRate, sampleRate.N(time.Second/10))
 
+	successBuffer, err := loadAndBufferSound(*successSoundFile, sampleRate)
+	if err != nil {
+		log.Fatalf("ERROR loading success sound: %v\n", err)
+	}
+	failBuffer, err := loadAndBufferSound(*failSoundFile, sampleRate)
+	if err != nil {
+		log.Fatalf("ERROR loading fail sound: %v\n", err)
+	}
+
 	hosts := flag.Args()
 	if len(hosts) != 1 {
 		fmt.Println("Usage: audioping [-success <success_sound>] [-fail <fail_sound>] <host>")
@@ -54,7 +62,7 @@ func main() {
 	pinger.OnRecv = func(pkt *probing.Packet) {
 		fmt.Printf("%d bytes from %s: icmp_seq=%d time=%v\n",
 			pkt.Nbytes, pkt.IPAddr, pkt.Seq, pkt.Rtt)
-		playSound(*successSoundFile, sampleRate)
+		playSound(successBuffer)
 	}
 
 	pinger.OnFinish = func(stats *probing.Statistics) {
@@ -65,7 +73,7 @@ func main() {
 		fmt.Printf("%d packets transmitted, %d received, %v%% packet loss, time %v\n",
 			stats.PacketsSent, stats.PacketsRecv, stats.PacketLoss, totalRtt)
 		if stats.PacketsRecv < stats.PacketsSent {
-			playSound(*failSoundFile, sampleRate)
+			playSound(failBuffer)
 		}
 	}
 
@@ -76,14 +84,14 @@ func main() {
 	}
 }
 
-func loadSound(filename string) (beep.StreamSeekCloser, beep.Format, error) {
+func loadAndBufferSound(filename string, targetSampleRate beep.SampleRate) (*beep.Buffer, error) {
 	if filename == "" {
-		return nil, beep.Format{}, errors.New("no filename provided")
+		return nil, nil
 	}
 
 	f, err := os.Open(filename)
 	if err != nil {
-		return nil, beep.Format{}, fmt.Errorf("failed to open audio file %q: %w", filename, err)
+		return nil, fmt.Errorf("failed to open audio file %q: %w", filename, err)
 	}
 
 	var streamer beep.StreamSeekCloser
@@ -99,35 +107,34 @@ func loadSound(filename string) (beep.StreamSeekCloser, beep.Format, error) {
 		streamer, format, decodeErr = vorbis.Decode(f)
 	default:
 		f.Close()
-		return nil, beep.Format{}, fmt.Errorf("unsupported audio format: %s", ext)
+		return nil, fmt.Errorf("unsupported audio format: %s", ext)
 	}
 
 	if decodeErr != nil {
-		return nil, beep.Format{}, fmt.Errorf("failed to decode audio file %q: %w", filename, decodeErr)
-	}
-
-	return streamer, format, nil
-}
-
-func playSound(filename string, sampleRate beep.SampleRate) {
-	if filename == "" {
-		return
-	}
-
-	streamer, format, err := loadSound(filename)
-	if err != nil {
-		log.Printf("Error handling audio file: %v", err)
-		return
+		return nil, fmt.Errorf("failed to decode audio file %q: %w", filename, decodeErr)
 	}
 	defer streamer.Close()
 
-	var player beep.Streamer = streamer
-	if format.SampleRate != sampleRate {
-		player = beep.Resample(4, format.SampleRate, sampleRate, streamer)
+	bufferFormat := format
+	bufferFormat.SampleRate = targetSampleRate
+	buffer := beep.NewBuffer(bufferFormat)
+
+	resampled := beep.Resample(4, format.SampleRate, targetSampleRate, streamer)
+
+	buffer.Append(resampled)
+
+	return buffer, nil
+}
+
+func playSound(buffer *beep.Buffer) {
+	if buffer == nil {
+		return
 	}
 
+	sound := buffer.Streamer(0, buffer.Len())
+
 	done := make(chan bool)
-	speaker.Play(beep.Seq(player, beep.Callback(func() {
+	speaker.Play(beep.Seq(sound, beep.Callback(func() {
 		done <- true
 	})))
 
