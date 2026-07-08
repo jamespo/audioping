@@ -15,14 +15,39 @@ import (
 	"github.com/gopxl/beep/vorbis"
 	"github.com/gopxl/beep/wav"
 	probing "github.com/prometheus-community/pro-bing"
+	"gopkg.in/ini.v1"
 )
 
-var (
-	successSoundFile = flag.String("success", "", "Audio file to play on successful ping")
-	failSoundFile    = flag.String("fail", "", "Audio file to play on failed ping")
-)
+type config struct {
+	SuccessFile string
+	FailFile    string
+}
+
+func configPath() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".config", "audioping.conf")
+}
+
+func loadConfig(path string) config {
+	cfg, err := ini.Load(path)
+	if err != nil {
+		return config{}
+	}
+	section := cfg.Section("audio")
+	return config{
+		SuccessFile: section.Key("success").String(),
+		FailFile:    section.Key("fail").String(),
+	}
+}
 
 func main() {
+	conf := loadConfig(configPath())
+
+	successSoundFile := flag.String("success", conf.SuccessFile, "Audio file to play on successful ping")
+	failSoundFile := flag.String("fail", conf.FailFile, "Audio file to play on failed ping")
 	flag.Parse()
 
 	const sampleRate = beep.SampleRate(44100)
@@ -50,7 +75,6 @@ func main() {
 		log.Fatalf("ERROR: %s\n", err.Error())
 	}
 
-	// Listen for Ctrl-C.
 	c := make(chan os.Signal, 1)
 	signal.Notify(c, os.Interrupt)
 	go func() {

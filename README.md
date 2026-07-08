@@ -35,6 +35,18 @@ Ping `google.com` and play `success.mp3` on each reply and `fail.ogg` if there i
 ./audioping -success /path/to/success.mp3 -fail /path/to/fail.ogg google.com
 ```
 
+## Configuration File
+
+`audioping` reads optional defaults from `~/.config/audioping.conf` in INI format. Command-line flags always take precedence over config file values.
+
+```ini
+[audio]
+success = /path/to/success.mp3
+fail = /path/to/fail.ogg
+```
+
+Both keys are optional. Supported audio formats are `.wav`, `.mp3`, and `.ogg`.
+
 ## Build
 
 ### Prerequisites
