@@ -94,7 +94,7 @@ func main() {
 		for _, rtt := range stats.Rtts {
 			totalRtt += rtt
 		}
-		fmt.Printf("%d packets transmitted, %d received, %v%% packet loss, time %v\n",
+		fmt.Printf("%d packets transmitted, %d received, %.2f%% packet loss, time %v\n",
 			stats.PacketsSent, stats.PacketsRecv, stats.PacketLoss, totalRtt)
 		if stats.PacketsRecv < stats.PacketsSent {
 			playSound(failBuffer)
